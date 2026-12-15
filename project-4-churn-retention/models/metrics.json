@@ -1,0 +1,88 @@
+{
+  "population": {
+    "customers_in_file": 11314,
+    "renewal_due_customers": 4333,
+    "lapse_rate": 0.664
+  },
+  "models": {
+    "logistic_regression": {
+      "auc": 0.845,
+      "gini": 0.69,
+      "ks": 0.549,
+      "top_decile_lift": 1.48,
+      "top_decile_capture": 0.148
+    },
+    "xgboost": {
+      "auc": 0.875,
+      "gini": 0.75,
+      "ks": 0.627,
+      "top_decile_lift": 1.51,
+      "top_decile_capture": 0.151
+    },
+    "xgboost_5fold_cv": {
+      "auc_mean": 0.885,
+      "auc_std": 0.004,
+      "auc": 0.884,
+      "gini": 0.768,
+      "ks": 0.636,
+      "top_decile_lift": 1.5,
+      "top_decile_capture": 0.15
+    }
+  },
+  "drivers": {
+    "shap_mean_abs": {
+      "trx_2023": 1.3270000219345093,
+      "log_credit_limit": 0.4429999887943268,
+      "trx_2022": 0.4390000104904175,
+      "trx_change_pct": 0.382999986410141,
+      "tenure_months": 0.35600000619888306,
+      "age": 0.11800000071525574,
+      "marital_status": 0.09000000357627869,
+      "gender": 0.061000000685453415
+    },
+    "lapse_rate_by_trx_change": {
+      "< -50%": 0.877,
+      "-50% to -20%": 0.768,
+      "-20% to 0%": 0.651,
+      "0% to +20%": 0.615,
+      "> +20%": 0.492
+    }
+  },
+  "economics_idr": {
+    "total_clv": 9875461740.29972,
+    "value_at_risk": 4883724421.216209,
+    "top20pct_share_of_value_at_risk": 0.758,
+    "share_negative_clv": 0.185,
+    "share_negative_clv_among_high_risk": 0.258,
+    "policy_ev_optimal": {
+      "customers_targeted": 1710,
+      "offer_cost_idr": 137961044.3746764,
+      "saved_value_idr": 735944470.3690507,
+      "net_value_idr": 597983425.9943743
+    },
+    "policy_risk_only_same_size": {
+      "customers_targeted": 1710,
+      "offer_cost_idr": 71195129.37936187,
+      "saved_value_idr": 306892705.31539136,
+      "net_value_idr": 235697575.93602946
+    },
+    "policy_blanket": {
+      "customers_targeted": 4333,
+      "offer_cost_idr": 361018884.3612671,
+      "saved_value_idr": 792029631.6436832,
+      "net_value_idr": 431010747.2824161
+    },
+    "sensitivity_net_value_min": 234163179.15810072,
+    "sensitivity_net_value_max": 1041828172.5674213
+  },
+  "assumptions": {
+    "interchange_rate": 0.015,
+    "revolve_share": 0.3,
+    "apr": 0.21,
+    "cost_to_serve_idr": 200000,
+    "clv_years": 3,
+    "discount_rate": 0.1,
+    "contact_cost_idr": 15000,
+    "idr_per_inr": 190
+  }
+}

@@ -1,0 +1,10 @@
+pandas>=2.2
+numpy>=1.26
+scikit-learn>=1.5
+joblib>=1.4
+psycopg[binary]>=3.2
+streamlit>=1.38
+plotly>=5.22
+pytest>=8
+scipy>=1.13
+tabulate>=0.9

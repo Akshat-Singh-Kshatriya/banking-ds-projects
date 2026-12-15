@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SME Banking</title>
+<style>
+  :root { --ink:#1d2433; --muted:#667085; --line:#e4e7ec; --bg:#f6f7f9; --brand:#1f4e8c; --ok:#127a3e; --warn:#b54708; --bad:#b42318; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:12px 24px; display:flex; align-items:center; gap:16px; }
+  header h1 { font-size:16px; margin:0; color:var(--brand); }
+  header .who { margin-left:auto; color:var(--muted); }
+  nav { display:flex; gap:4px; padding:0 24px; background:#fff; border-bottom:1px solid var(--line); }
+  nav button { border:0; background:none; padding:10px 12px; cursor:pointer; color:var(--muted); border-bottom:2px solid transparent; font:inherit; }
+  nav button.on { color:var(--brand); border-color:var(--brand); font-weight:600; }
+  main { max-width:1100px; margin:20px auto; padding:0 24px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:16px; }
+  .card h2 { font-size:15px; margin:0 0 12px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; }
+  .stat .v { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .stat .k { color:var(--muted); font-size:12px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  td.num, th.num { text-align:right; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; background:#eef2f6; }
+  .PENDING { background:#fff4e5; color:var(--warn); } .EXECUTED, .PAID { background:#e7f6ec; color:var(--ok); }
+  .REJECTED, .FAILED, .overdue { background:#fdecea; color:var(--bad); }
+  form.row { display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; }
+  label { display:flex; flex-direction:column; font-size:12px; color:var(--muted); gap:3px; }
+  input, select { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; min-width:140px; }
+  button.p { background:var(--brand); color:#fff; border:0; border-radius:6px; padding:7px 14px; cursor:pointer; font:inherit; }
+  button.s { background:#fff; border:1px solid var(--line); border-radius:6px; padding:4px 10px; cursor:pointer; font:inherit; }
+  .msg { margin-top:8px; font-size:13px; white-space:pre-wrap; } .msg.err { color:var(--bad); } .msg.ok { color:var(--ok); }
+  #login { max-width:340px; margin:80px auto; }
+  .hidden { display:none !important; }
+  svg text { font-size:10px; fill:var(--muted); }
+  .muted { color:var(--muted); }
+</style>
+</head>
+<body>
+<div id="login" class="card">
+  <h2>Sign in to SME Banking (demo)</h2>
+  <form id="loginForm" class="row" style="flex-direction:column;align-items:stretch">
+    <label>Username <input name="username" autocomplete="username" required></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+    <button class="p">Sign in</button>
+    <div class="muted">Demo users: maker1, maker2, checker1, admin1 (password in <code>app/seed.py</code>).</div>
+    <div id="loginMsg" class="msg err"></div>
+  </form>
+</div>
+
+<div id="app" class="hidden">
+  <header><h1>SME Banking</h1><span class="who" id="who"></span><button class="s" id="logout">Sign out</button></header>
+  <nav id="tabs"></nav>
+  <main id="view"></main>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const inr = n => "₹" + Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+let token = sessionStorage.getItem("tok"), me = null;
+
+async function api(path, opts = {}) {
+  const headers = { ...(opts.headers || {}) };
+  if (token) headers.Authorization = "Bearer " + token;
+  if (opts.json) { headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(opts.json); }
+  const r = await fetch(path, { ...opts, headers });
+  if (r.status === 401 && path !== "/api/auth/login") { logout(); throw new Error("Session expired"); }
+  const data = r.headers.get("content-type")?.includes("json") ? await r.json() : await r.text();
+  if (!r.ok) {
+    const d = data.detail;
+    throw new Error(typeof d === "string" ? d : d?.errors ? d.message + ":\n" + d.errors.map(e => `row ${e.row}: ${e.error}`).join("\n")
+      : Array.isArray(d) ? d.map(e => `${e.loc.slice(-1)}: ${e.msg}`).join("\n") : JSON.stringify(d));
+  }
+  return data;
+}
+
+$("#loginForm").onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const res = await api("/api/auth/login", { method: "POST", body: new URLSearchParams(new FormData(e.target)) });
+    token = res.access_token; sessionStorage.setItem("tok", token); start();
+  } catch (err) { $("#loginMsg").textContent = err.message; }
+};
+function logout() { token = null; sessionStorage.removeItem("tok"); $("#app").classList.add("hidden"); $("#login").classList.remove("hidden"); }
+$("#logout").onclick = logout;
+
+const TABS = {
+  Dashboard: dashboard, Payments: payments, "Bulk upload": bulk, Invoices: invoices, Audit: auditView,
+};
+const ROLE_TABS = { MAKER: ["Dashboard","Payments","Bulk upload","Invoices"], CHECKER: ["Dashboard","Payments","Invoices","Audit"],
+                    ADMIN: ["Dashboard","Payments","Invoices","Audit"] };
+
+async function start() {
+  me = await api("/api/me");
+  $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
+  $("#who").textContent = `${me.full_name} · ${me.role}`;
+  $("#tabs").innerHTML = ROLE_TABS[me.role].map(t => `<button data-t="${t}">${t}</button>`).join("");
+  $("#tabs").onclick = e => e.target.dataset.t && show(e.target.dataset.t);
+  show("Dashboard");
+}
+function show(t) {
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+  $("#view").innerHTML = "<div class='muted'>Loading…</div>";
+  TABS[t]().catch(err => $("#view").innerHTML = `<div class="msg err">${esc(err.message)}</div>`);
+}
+
+async function dashboard() {
+  const [accts, cf, pend] = await Promise.all([api("/api/accounts"), api("/api/cashflow?days=30"), api("/api/payments?status=PENDING")]);
+  const w = 1000, h = 180, pad = 30, vals = cf.days.map(d => d.balance);
+  const lo = Math.min(...vals, 0), hi = Math.max(...vals) * 1.05;
+  const x = i => pad + i * (w - 2 * pad) / (vals.length - 1), y = v => h - pad - (v - lo) * (h - 2 * pad) / (hi - lo);
+  const path = vals.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  $("#view").innerHTML = `
+    <div class="grid">
+      ${accts.map(a => `<div class="card stat"><div class="k">${esc(a.name)} · ${esc(a.account_no)}</div><div class="v">${inr(a.balance)}</div></div>`).join("")}
+      <div class="card stat"><div class="k">Payments awaiting approval</div><div class="v">${pend.length} · ${inr(pend.reduce((s, p) => s + p.amount, 0))}</div></div>
+    </div>
+    <div class="card"><h2>30-day cash-flow forecast</h2>
+      <div class="muted">Opening ${inr(cf.opening_balance)} · lowest ${inr(cf.lowest_balance)} on ${cf.lowest_on}. Includes unpaid invoices (by due date) and queued payments.</div>
+      <svg viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Projected balance">
+        <line x1="${pad}" x2="${w - pad}" y1="${h - pad}" y2="${h - pad}" stroke="#e4e7ec"/>
+        <path d="${path}" fill="none" stroke="#1f4e8c" stroke-width="2"/>
+        <text x="${pad}" y="${h - 10}">${cf.days[0].date}</text><text x="${w - pad}" y="${h - 10}" text-anchor="end">${cf.days.at(-1).date}</text>
+        <text x="${pad}" y="${y(hi) + 10}">${inr(hi)}</text>
+      </svg>
+    </div>`;
+}
+
+async function payments() {
+  const [list, accts, bens] = await Promise.all([api("/api/payments"), api("/api/accounts"), api("/api/beneficiaries")]);
+  const isMaker = me.role === "MAKER", isChecker = me.role === "CHECKER";
+  $("#view").innerHTML = `
+    ${isMaker ? `<div class="card"><h2>New payment</h2>
+      <form id="payForm" class="row">
+        <label>From <select name="account_id">${accts.map(a => `<option value="${a.id}">${esc(a.name)} (${inr(a.balance)})</option>`).join("")}</select></label>
+        <label>To <select name="beneficiary_id">${bens.map(b => `<option value="${b.id}">${esc(b.name)}</option>`).join("")}</select></label>
+        <label>Amount (₹) <input name="amount" type="number" step="0.01" min="0.01" required></label>
+        <label>Purpose <input name="purpose" required minlength="3"></label>
+        <button class="p">Submit for approval</button>
+      </form><div id="payMsg" class="msg"></div>
+      <div class="muted">Each form carries an Idempotency-Key: double-clicking or retrying never creates a duplicate payment.</div></div>` : ""}
+    <div class="card"><h2>Payments</h2><table>
+      <tr><th>#</th><th>Beneficiary</th><th class="num">Amount</th><th>Purpose</th><th>Status</th><th>Maker</th><th>Checker</th><th></th></tr>
+      ${list.map(p => `<tr><td>${p.id}</td><td>${esc(p.beneficiary_name)}${p.batch_id ? `<div class="muted">batch ${p.batch_id.slice(0, 8)}</div>` : ""}</td>
+        <td class="num">${inr(p.amount)}</td><td>${esc(p.purpose)}</td>
+        <td><span class="pill ${p.status}">${p.status}</span>${p.reference ? `<div class="muted">${p.reference}</div>` : ""}${p.failure_reason ? `<div class="muted">${esc(p.failure_reason)}</div>` : ""}</td>
+        <td>${esc(p.maker)}</td><td>${esc(p.checker || "")}</td>
+        <td>${isChecker && p.status === "PENDING" ? `<button class="s" data-a="approve" data-id="${p.id}">Approve</button> <button class="s" data-a="reject" data-id="${p.id}">Reject</button>` : ""}</td></tr>`).join("")}
+    </table></div>`;
+
+  if (isMaker) {
+    let key = crypto.randomUUID();
+    $("#payForm").onsubmit = async e => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(e.target));
+      try {
+        const p = await api("/api/payments", { method: "POST", headers: { "Idempotency-Key": key },
+          json: { account_id: +f.account_id, beneficiary_id: +f.beneficiary_id, amount: f.amount, purpose: f.purpose } });
+        key = crypto.randomUUID();
+        $("#payMsg").className = "msg ok"; $("#payMsg").textContent = `Payment #${p.id} created and sent for approval.`;
+        setTimeout(() => show("Payments"), 800);
+      } catch (err) { $("#payMsg").className = "msg err"; $("#payMsg").textContent = err.message; }
+    };
+  }
+  $("#view").onclick = async e => {
+    const b = e.target.closest("button[data-a]"); if (!b) return;
+    try {
+      if (b.dataset.a === "approve") await api(`/api/payments/${b.dataset.id}/approve`, { method: "POST" });
+      else { const reason = prompt("Reason for rejection?"); if (!reason) return;
+             await api(`/api/payments/${b.dataset.id}/reject`, { method: "POST", json: { reason } }); }
+      show("Payments");
+    } catch (err) { alert(err.message); }
+  };
+}
+
+async function bulk() {
+  $("#view").innerHTML = `<div class="card"><h2>Bulk payment upload</h2>
+    <p class="muted">CSV header: <code>account_id,beneficiary_id,amount,purpose</code>. Max 500 rows. If any row is invalid the whole batch is rejected and every error is listed. A sample is in <code>sample_bulk.csv</code>.</p>
+    <form id="bulkForm" class="row"><input type="file" name="file" accept=".csv" required><button class="p">Upload batch</button></form>
+    <div id="bulkMsg" class="msg"></div></div>`;
+  $("#bulkForm").onsubmit = async e => {
+    e.preventDefault();
+    try {
+      const r = await api("/api/payments/bulk", { method: "POST", body: new FormData(e.target) });
+      $("#bulkMsg").className = "msg ok"; $("#bulkMsg").textContent = `Batch ${r.batch_id.slice(0, 8)} created: ${r.count} payments, ${inr(r.total)}. A checker must approve it.`;
+    } catch (err) { $("#bulkMsg").className = "msg err"; $("#bulkMsg").textContent = err.message; }
+  };
+}
+
+async function invoices() {
+  const list = await api("/api/invoices");
+  const canEdit = me.role !== "CHECKER";
+  const due = list.filter(i => i.status === "UNPAID");
+  $("#view").innerHTML = `
+    <div class="grid">
+      <div class="card stat"><div class="k">Receivables outstanding</div><div class="v">${inr(due.reduce((s, i) => s + i.total, 0))}</div></div>
+      <div class="card stat"><div class="k">Overdue</div><div class="v">${inr(due.filter(i => i.overdue).reduce((s, i) => s + i.total, 0))}</div></div>
+    </div>
+    ${canEdit ? `<div class="card"><h2>New GST invoice</h2><form id="invForm" class="row">
+      <label>Customer <input name="customer_name" required></label>
+      <label>Customer GSTIN (optional) <input name="customer_gstin" placeholder="27ABCDE1234F1Z5" maxlength="15"></label>
+      <label>Taxable amount (₹) <input name="taxable_amount" type="number" step="0.01" min="0.01" required></label>
+      <label>GST rate <select name="gst_rate"><option>18</option><option>5</option><option>40</option><option>0</option></select></label>
+      <label>Due date <input name="due_date" type="date" required></label>
+      <button class="p">Create</button></form><div id="invMsg" class="msg"></div>
+      <div class="muted">Same state as the business (27) → CGST + SGST; another state → IGST.</div></div>` : ""}
+    <div class="card"><h2>Invoices</h2><table>
+      <tr><th>No.</th><th>Customer</th><th class="num">Taxable</th><th class="num">CGST</th><th class="num">SGST</th><th class="num">IGST</th><th class="num">Total</th><th>Due</th><th>Status</th><th></th></tr>
+      ${list.map(i => `<tr><td>${i.number}</td><td>${esc(i.customer_name)}<div class="muted">${esc(i.customer_gstin || "B2C")}</div></td>
+        <td class="num">${inr(i.taxable_amount)}</td><td class="num">${inr(i.cgst)}</td><td class="num">${inr(i.sgst)}</td><td class="num">${inr(i.igst)}</td>
+        <td class="num"><b>${inr(i.total)}</b></td><td>${i.due_date}</td>
+        <td><span class="pill ${i.overdue ? "overdue" : i.status}">${i.overdue ? "OVERDUE" : i.status}</span></td>
+        <td>${canEdit && i.status === "UNPAID" ? `<button class="s" data-paid="${i.id}">Mark paid</button>` : ""}</td></tr>`).join("")}
+    </table></div>`;
+  if (canEdit) $("#invForm").onsubmit = async e => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    if (!f.customer_gstin) delete f.customer_gstin; else f.customer_gstin = f.customer_gstin.toUpperCase();
+    f.gst_rate = +f.gst_rate;
+    try { await api("/api/invoices", { method: "POST", json: f }); show("Invoices"); }
+    catch (err) { $("#invMsg").className = "msg err"; $("#invMsg").textContent = err.message; }
+  };
+  $("#view").onclick = async e => {
+    const id = e.target.dataset?.paid; if (!id) return;
+    try { await api(`/api/invoices/${id}/mark-paid`, { method: "POST" }); show("Invoices"); } catch (err) { alert(err.message); }
+  };
+}
+
+async function auditView() {
+  const [rows, v] = await Promise.all([api("/api/audit"), api("/api/audit/verify")]);
+  $("#view").innerHTML = `<div class="card"><h2>Audit trail</h2>
+    <p class="${v.valid ? "msg ok" : "msg err"}">${v.valid ? `Hash chain intact: ${v.entries_checked} entries verified.` : `TAMPERING DETECTED at entry #${v.broken_at_id}.`}</p>
+    <table><tr><th>#</th><th>Time (UTC)</th><th>Actor</th><th>Action</th><th>Entity</th><th>Details</th><th>Hash</th></tr>
+    ${rows.map(r => `<tr><td>${r.id}</td><td>${r.ts.slice(0, 19).replace("T", " ")}</td><td>${esc(r.actor)}</td><td>${r.action}</td>
+      <td>${r.entity} ${esc(r.entity_id)}</td><td class="muted">${esc(r.details)}</td><td><code>${r.hash}</code></td></tr>`).join("")}
+    </table></div>`;
+}
+
+if (token) start().catch(logout);
+</script>
+</body>
+</html>
